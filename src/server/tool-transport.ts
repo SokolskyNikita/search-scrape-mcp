@@ -27,11 +27,14 @@ export function toolCallPresentation({
   name,
   arguments: args,
 }: CallToolRequest["params"]): ResultPresentation {
-  if (name === "search" || name === "search_batch")
+  if (name === "search" || name === "search_batch" || name === "search_scholar")
     return {
-      operation: messages.operation.search,
+      operation:
+        name === "search_scholar"
+          ? messages.operation.scholar
+          : messages.operation.search,
       service: "search",
-      ...(name === "search"
+      ...(name !== "search_batch"
         ? {
             page:
               args?.page === undefined
@@ -49,7 +52,9 @@ export function toolCallPresentation({
           ? args.q
           : typeof args?.query === "string"
             ? args.query
-            : undefined,
+            : name === "search_scholar" && typeof args?.cites === "string"
+              ? `Papers citing ${args.cites}`
+              : undefined,
     };
   if (name === "scrape" || name === "scrape_batch")
     return {

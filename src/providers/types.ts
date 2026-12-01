@@ -34,6 +34,42 @@ export interface SearchProvider {
   ): Promise<SearchHit[]>;
 }
 
+export interface ScholarHit {
+  title: string;
+  url?: string;
+  snippet?: string;
+  publicationInfo?: string;
+  year?: number;
+  citedBy?: number;
+  versions?: number;
+  id?: string;
+  clusterId?: string;
+  pdfUrl?: string;
+  htmlUrl?: string;
+}
+
+export interface ScholarInput {
+  query?: string;
+  sort?: "relevance" | "recent";
+  year_from?: number;
+  year_to?: number;
+  reviews_only?: boolean;
+  cites?: string;
+  page: number;
+  gl: string;
+  hl: string;
+}
+
+export interface ScholarProvider {
+  readonly name: string;
+  searchScholar(
+    input: ScholarInput,
+    signal: AbortSignal,
+    retry: () => void,
+    deadline: number,
+  ): Promise<ScholarHit[]>;
+}
+
 export const scrapeRungs = [
   "datacenter",
   "render",

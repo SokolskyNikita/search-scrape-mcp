@@ -1,7 +1,11 @@
 import { RequestLimits } from "./request-limits.js";
 import { Usage } from "./usage.js";
 import { ResultCache } from "../tools/result-cache.js";
-import type { SearchHit, ScrapeResult } from "../providers/types.js";
+import type {
+  ScholarHit,
+  SearchHit,
+  ScrapeResult,
+} from "../providers/types.js";
 import type { Config } from "../config/index.js";
 import {
   browserScraper,
@@ -13,7 +17,7 @@ import { ytDlp } from "../providers/yt-dlp.js";
 import { browserSessions } from "../tools/browser.js";
 import { OutputFiles } from "../tools/output-files.js";
 import { scrapeTools } from "../tools/scrape.js";
-import { registerSearch } from "../tools/search.js";
+import { registerScholar, registerSearch } from "../tools/search.js";
 import { youtubeTool } from "../tools/youtube.js";
 import { createMcpHttp } from "./http.js";
 
@@ -21,6 +25,7 @@ export function createApp(config: Config) {
   const limits = new RequestLimits(config);
   const usage = new Usage(config);
   const searchCache = new ResultCache<SearchHit[]>(config);
+  const scholarCache = new ResultCache<ScholarHit[]>(config);
   const scrapeCache = new ResultCache<ScrapeResult & { tried: string[] }>(
     config,
   );
@@ -65,6 +70,7 @@ export function createApp(config: Config) {
         config,
         searchCache,
       );
+      registerScholar(mcp, search.serper, config, scholarCache);
       registerScrapes?.(mcp);
       browsers?.register(mcp);
     },

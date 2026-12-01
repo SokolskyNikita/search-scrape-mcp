@@ -10,6 +10,7 @@ export const noticeLabel = {
 export const messages = {
   operation: {
     search: "Search results",
+    scholar: "Google Scholar results",
     scrape: "Scrape result",
     browser: (action?: string) => (action ? `Browser ${action}` : "Browser"),
   },
@@ -90,6 +91,11 @@ export const messages = {
     invalid: "Check the tool arguments and try again.",
     unknownTool: "Choose an available tool from tools/list.",
     query: "Provide one search string in q or query.",
+    scholarQuery:
+      "Provide exactly one of q, query, or cites. To find citing papers, send the clusterId in cites by itself or with publication filters.",
+    scholarYears: "year_from must be less than or equal to year_to.",
+    scholarRecentYears:
+      'Use sort "relevance" with year_from or year_to. Serper ignores publication-year bounds in recent mode.',
     timeFilter: "Use one time filter: recency or tbs.",
     target: "Provide one ref or selector.",
     unknownFields: (keys: string[], fields: string[]) =>

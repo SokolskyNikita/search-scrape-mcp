@@ -8,6 +8,8 @@ import { defaults } from "../config/tuning.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type {
+  ScholarHit,
+  ScholarProvider,
   SearchHit,
   SearchInput,
   SearchProvider,
@@ -84,6 +86,124 @@ const input = toolInput({
   ...fields,
   limit: z.number().int().min(1).max(10).default(10),
 });
+
+const publicationYear = z.number().int().min(1000).max(9999);
+
+export function registerScholar(
+  server: McpServer,
+  provider: ScholarProvider,
+  settings: typeof defaults,
+  cache: ResultCache<ScholarHit[]>,
+) {
+  server.registerTool(
+    "search_scholar",
+    {
+      description:
+        'Find scholarly papers on Google Scholar. Search by topic, quoted title, author:"A Vaswani", or source:"Nature". Use exactly one of q, query, or cites. Pass a result’s clusterId in cites to find papers that cite it.',
+      inputSchema: toolInput({
+        q: fields.q,
+        query: fields.query,
+        sort: z
+          .enum(["relevance", "recent"])
+          .default("relevance")
+          .describe(
+            "Use relevance ranking or show results Scholar added in the last year, newest additions first. Publication-year bounds require relevance sorting.",
+          ),
+        year_from: publicationYear
+          .optional()
+          .describe("Earliest publication year, inclusive."),
+        year_to: publicationYear
+          .optional()
+          .describe("Latest publication year, inclusive."),
+        reviews_only: z
+          .boolean()
+          .optional()
+          .describe("Limit results to articles Scholar classifies as reviews."),
+        cites: z
+          .string()
+          .regex(/^[0-9]+$/)
+          .optional()
+          .describe(
+            "A paper’s numeric clusterId as a string. Return papers that cite it.",
+          ),
+        limit: input.shape.limit,
+        page: fields.page,
+        fresh: fields.fresh,
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    (
+      {
+        q,
+        query,
+        sort,
+        year_from,
+        year_to,
+        reviews_only = false,
+        cites,
+        limit,
+        page = 1,
+        fresh,
+      },
+      ctx,
+    ) =>
+      toolResult(
+        "search_scholar",
+        async (attempt, signal, deadline) => {
+          // Serper silently drops the citation constraint when a query is also set.
+          if ([q, query, cites].filter(Boolean).length !== 1)
+            throw new AppError("input", messages.input.scholarQuery);
+          if (
+            sort === "recent" &&
+            (year_from !== undefined || year_to !== undefined)
+          )
+            throw new AppError("input", messages.input.scholarRecentYears);
+          if (
+            year_from !== undefined &&
+            year_to !== undefined &&
+            year_from > year_to
+          )
+            throw new AppError("input", messages.input.scholarYears);
+          const args = {
+            query: q ?? query,
+            sort,
+            year_from,
+            year_to,
+            reviews_only,
+            cites,
+            page,
+            gl: settings.searchGl,
+            hl: settings.searchHl,
+          };
+          const key = JSON.stringify(args);
+          const hit = cache.get(key, fresh);
+          if (hit)
+            return cachedSearch(hit.value.slice(0, limit), hit.cached_at);
+          const recordAttempt = () => attempt(provider.name);
+          recordAttempt();
+          const papers = await provider.searchScholar(
+            args,
+            signal,
+            recordAttempt,
+            deadline,
+          );
+          signal.throwIfAborted();
+          if (papers.length) cache.set(key, papers);
+          return papers.slice(0, limit);
+        },
+        settings,
+        {
+          signal: ctx.mcpReq.signal,
+          presentation: {
+            operation: messages.operation.scholar,
+            service: "search",
+            target: () => q ?? query ?? (cites && `Papers citing ${cites}`),
+            page,
+          },
+        },
+      ),
+  );
+}
 
 function withAccessHints(hits: SearchHit[]) {
   return hits.map((hit) => {

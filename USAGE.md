@@ -10,7 +10,7 @@ You need a Mac with [Homebrew](https://brew.sh).
 
 | Provider | Used for | Where to get the key |
 | --- | --- | --- |
-| [Serper](https://serper.dev/) (required) | `search`, `search_batch` | [Sign up](https://serper.dev/signup), then copy the key from the [API keys page](https://serper.dev/api-keys). |
+| [Serper](https://serper.dev/) (required) | `search`, `search_batch`, `search_scholar` | [Sign up](https://serper.dev/signup), then copy the key from the [API keys page](https://serper.dev/api-keys). |
 | [Scrapfly](https://scrapfly.io/) (optional) | `scrape`, `scrape_batch`, `browser` | [Register](https://scrapfly.io/register), then copy the **Live** key shown at the top of your dashboard ([where to find it](https://scrapfly.io/docs/project)). Each project also has a Test key; don't use that one. |
 
 Both providers give free credits on signup without a credit card (2,500 searches from Serper and 1,000 credits from Scrapfly at the time of writing). The `youtube` tool needs no key.
@@ -87,6 +87,7 @@ Setup does not register the Claude desktop app’s chat. The app can only launch
 | Tool | Example arguments | Result |
 | --- | --- | --- |
 | `search` | `{"q":"example"}` | Up to 10 results per page. |
+| `search_scholar` | `{"q":"aircraft acoustic localization","limit":5}` | Google Scholar papers with publication details, citation counts, and available full-text links. |
 | `search_batch` | `{"searches":[{"q":"example"}]}` | Up to five searches. |
 | `scrape` | `{"url":"https://example.com/"}` | Markdown or a saved binary download. |
 | `scrape_batch` | `{"urls":["https://example.com/"]}` | Up to three scrapes. |
@@ -97,11 +98,23 @@ Setup does not register the Claude desktop app’s chat. The app can only launch
 
 **Batches.** Batches preserve input order, give each item its own header, and report errors per item, including for items the tool deadline cut off. A search batch keeps a duplicate link in its first query, with `also_found_in` listing the later queries by item `index` (0-based) and their original ranks (1-based); affected queries report `duplicates_removed`. A scrape batch starts with a per-URL status summary, starts every item at once, and runs items for the same hostname one after another.
 
-**Cache.** Pass `fresh: true` to `search`, either scrape tool, `youtube`, or a search batch item to bypass the result cache. Cached results are labeled in the text and carry `cached: true` and the insertion timestamp `cached_at`. A cached page answers a later scrape of the same URL and content mode whatever its `start_rung`, unless that call asks to start on a stronger rung than the one that fetched the page.
+**Cache.** Pass `fresh: true` to `search`, `search_scholar`, either scrape tool, `youtube`, or a search batch item to bypass the result cache. Cached results are labeled in the text and carry `cached: true` and the insertion timestamp `cached_at`. A cached page answers a later scrape of the same URL and content mode whatever its `start_rung`, unless that call asks to start on a stronger rung than the one that fetched the page.
 
 ### Search
 
 Provide exactly one of `q` or `query` per search. Double quotes request a phrase and uppercase `OR` requests alternatives, including between quoted phrases; Serper applies these on a best-effort basis. Filter by `site`, `exclude_domains`, country (`gl`), language (`hl`), or time (`recency` or `tbs`). Use `page` for pagination and `autocorrect` to control spelling correction. `location` and `gl` are best-effort hints, so include the place name in the query when it matters.
+
+### Google Scholar
+
+Use `search_scholar` to find papers. Supply a query in `q` or its alias `query`. For a known paper, try a quoted title phrase, `author:"A Vaswani"`, or a publication such as `source:"Nature"`. Use `year_from` and `year_to` independently or together for inclusive publication-year bounds. Set `reviews_only: true` to find reviews and surveys. For example, `{"q":"aircraft acoustic localization","year_from":2020,"reviews_only":true}` requests recent reviews.
+
+To find papers citing a result, copy its `clusterId` string into `cites`. For example, `{"cites":"3387547533016043281","year_from":2020}` finds papers citing that work published from 2020 onward. Choose exactly one of `q`, `query`, or `cites`. Serper can silently drop the citation constraint when keyword text accompanies a cluster ID.
+
+The default `sort: "relevance"` uses Scholar’s relevance ranking. Use `sort: "recent"` to track results Scholar added in the last year, newest additions first. An older publication can appear if Scholar recently indexed it. Publication-year bounds require relevance sorting because Serper ignores them in recent mode. For example, `{"q":"aircraft acoustic localization","sort":"recent","fresh":true}` checks for new additions.
+
+Both `page` and `limit` accept 1–10. They default to page 1 and 10 results. The tool uses the configured search country and language. Each fetch retrieves a page in Scholar order. Changing only the limit reuses the cached page. Pass `fresh: true` to refresh it.
+
+Each paper has a title. Where available, results include a landing-page `url`, `snippet`, `publicationInfo`, `year`, citation count (`citedBy`), version count (`versions`), Scholar identifiers (`id` and `clusterId`), and full-text links (`pdfUrl` and `htmlUrl`). Citation-only entries can appear with just a title and bibliographic details.
 
 ### Scrape
 
