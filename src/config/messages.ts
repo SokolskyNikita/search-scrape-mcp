@@ -101,6 +101,8 @@ export const messages = {
     credentials: "Remove the username and password from the URL.",
     port: "Use the standard port for the URL scheme.",
     dns: "Couldn’t verify this hostname.",
+    dnsMissing: "DNS could not find this hostname.",
+    dnsEmpty: "This hostname has no IPv4 or IPv6 address.",
     redirect: "This URL redirected to an invalid address.",
     requestSize: (bytes: number) =>
       `The request exceeds the ${bytes / 1024} KB limit.`,

@@ -1,35 +1,27 @@
 import { messages } from "../config/messages.js";
 import { urlRule, type HostAccess } from "../config/host-rules.js";
 import { MAX_URL_CHARS } from "../config/safety-limits.js";
-import { Resolver } from "node:dns/promises";
+import { publicIp, TargetDns } from "./target-dns.js";
 import ipaddr from "ipaddr.js";
 import { AppError } from "./error.js";
 
-const dns = new Resolver({ timeout: 1500, tries: 2 });
-const globalV6 = ipaddr.parseCIDR("2000::/3");
-const specialV4 = ["192.0.0.0/24", "192.88.99.0/24"].map((cidr) =>
-  ipaddr.IPv4.parseCIDR(cidr),
-);
-
-function publicIp(value: string): boolean {
-  const ip = ipaddr.parse(value);
-  if (ip.range() !== "unicast") return false;
-  if (ip instanceof ipaddr.IPv4)
-    return !specialV4.some((cidr) => ip.match(cidr));
-  return ip.match(globalV6);
-}
-
+const dns = new TargetDns();
 const forbidden = (message: string) => new AppError("unsafe_url", message);
 
-export function validatePublicUrl(value: string) {
-  return validateUrl(value, "scrape");
+export function validatePublicUrl(value: string, signal?: AbortSignal) {
+  return validateUrl(value, "scrape", signal);
 }
 
-export function validateBrowserUrl(value: string) {
-  return validateUrl(value, "browser");
+export function validateBrowserUrl(value: string, signal?: AbortSignal) {
+  return validateUrl(value, "browser", signal);
 }
 
-async function validateUrl(value: string, access: HostAccess): Promise<URL> {
+async function validateUrl(
+  value: string,
+  access: HostAccess,
+  signal?: AbortSignal,
+): Promise<URL> {
+  signal?.throwIfAborted();
   let url: URL;
   try {
     url = new URL(value);
@@ -64,22 +56,6 @@ async function validateUrl(value: string, access: HostAccess): Promise<URL> {
   ) {
     throw forbidden(messages.input.publicUrl);
   }
-  const answers = await Promise.allSettled([
-    dns.resolve4(`${host}.`),
-    dns.resolve6(`${host}.`),
-  ]);
-  const addresses = [];
-  for (const answer of answers) {
-    if (answer.status === "fulfilled") addresses.push(...answer.value);
-    else {
-      const code = (answer.reason as NodeJS.ErrnoException).code;
-      if (code !== "ENODATA" && code !== "ENOTFOUND") {
-        throw new AppError("dns", messages.input.dns);
-      }
-    }
-  }
-  if (!addresses.length) throw new AppError("dns", messages.input.dns);
-  if (addresses.some((address) => !publicIp(address)))
-    throw forbidden(messages.input.publicUrl);
+  await dns.validate(host, access, signal);
   return url;
 }

@@ -240,6 +240,12 @@ const summary = {
   unreadableLines: unreadable,
   from: rows[0]?.timestamp,
   to: rows.at(-1)?.timestamp,
+  dns: Object.fromEntries(
+    count(
+      rows.filter((row) => row.event === "dns"),
+      (row) => row.outcome,
+    ),
+  ),
   events: Object.fromEntries(count(rows, (row) => row.event ?? "tool_call")),
   versions: Object.fromEntries(count(rows, (row) => row.version ?? "unknown")),
   processes: new Set(rows.map((row) => row.runId).filter(Boolean)).size,
@@ -316,6 +322,8 @@ out(
   `Window: ${summary.from ?? "-"} to ${summary.to ?? "-"}, ${rows.length} events, ${summary.processes} server processes`,
 );
 out(`Versions: ${JSON.stringify(summary.versions)}`);
+if (Object.keys(summary.dns).length)
+  out(`DNS outcomes: ${JSON.stringify(summary.dns)}`);
 out(`Events: ${JSON.stringify(summary.events)}`);
 out(`Days (UTC): ${JSON.stringify(summary.days)}`);
 if (unreadable) out(`Unreadable lines: ${unreadable}`);

@@ -15,6 +15,7 @@ export class AppError extends Error {
       expectedCredits?: number;
       credits?: number;
     },
+    readonly logReason?: string,
   ) {
     super(message);
   }

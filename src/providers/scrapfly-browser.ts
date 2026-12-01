@@ -169,7 +169,10 @@ export function scrapflyBrowser(
             );
             await page.routeWebSocket("**/*", async (socket) => {
               try {
-                await validateBrowserUrl(socket.url().replace(/^ws/, "http"));
+                await validateBrowserUrl(
+                  socket.url().replace(/^ws/, "http"),
+                  disconnected.signal,
+                );
               } catch {
                 socket.close();
                 return;
@@ -217,7 +220,7 @@ export function scrapflyBrowser(
 
             async function readContent() {
               const location = page.url();
-              const url = await validateBrowserUrl(location);
+              const url = await validateBrowserUrl(location, navigationSignal);
               const title = await page.title();
               const body = await page
                 .locator("body")
@@ -257,7 +260,10 @@ export function scrapflyBrowser(
                 try {
                   if (isClosed()) throw closedError();
                   if (action.action === "navigate") {
-                    const target = await validateBrowserUrl(action.url);
+                    const target = await validateBrowserUrl(
+                      action.url,
+                      runSignal,
+                    );
                     if (documentResponse.prepare(page.url(), target))
                       captcha.reset();
                     const response = await page.goto(target.href, {
@@ -309,7 +315,7 @@ export function scrapflyBrowser(
                       await delay(action.ms, undefined, { signal: runSignal });
                   }
                   if (action.action === "screenshot") {
-                    await validateBrowserUrl(page.url());
+                    await validateBrowserUrl(page.url(), runSignal);
                     const image = await page.screenshot({
                       type: "jpeg",
                       quality: 65,
@@ -331,7 +337,7 @@ export function scrapflyBrowser(
                       "empty_page",
                       "The browser is on a blank page.",
                     );
-                  await validateBrowserUrl(page.url());
+                  await validateBrowserUrl(page.url(), runSignal);
                   return await within(
                     snapshots.read(
                       action.action === "snapshot" || action.action === "find"
@@ -396,7 +402,7 @@ export function browserScraper(provider: BrowserProvider): ScrapeProvider {
     name: "scrapfly-browser",
     async scrape(url, signal, options) {
       options?.tried.push("browser");
-      const target = await validateBrowserUrl(url);
+      const target = await validateBrowserUrl(url, signal);
       const session = await provider.open(signal, target);
       try {
         const result = await session.run(

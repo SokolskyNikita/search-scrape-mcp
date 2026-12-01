@@ -198,7 +198,7 @@ export function browserSessions(
             else {
               if (command.action !== "navigate")
                 throw new AppError("browser_closed", messages.browser.closed);
-              const target = await validateBrowserUrl(command.url);
+              const target = await validateBrowserUrl(command.url, signal);
               let provider: string | undefined;
               const browser = await fallback(
                 providers,

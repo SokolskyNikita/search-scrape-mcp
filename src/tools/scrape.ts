@@ -156,7 +156,8 @@ export function scrapeTools(
       const stats = statsContext.getStore()?.request;
       // Record the host before validation so refused URLs are attributed too.
       if (stats && URL.canParse(url)) stats.host = new URL(url).hostname;
-      const target = await validatePublicUrl(url);
+      const target = await validatePublicUrl(url, signal);
+      signal.throwIfAborted();
       href = target.href;
       if (stats) stats.host = target.hostname;
       checkRecentlyDown(target.href, fresh);
@@ -370,13 +371,18 @@ export function scrapeTools(
       }
       if (failure.code === "provider_cost_overrun")
         throw new AppError("scrape_cost", messages.page.costStopped);
-      const reported = new AppError(failure.code, failure.message, {
-        tried,
-        ...failure.details,
-        ...(failure.details?.retryRung
-          ? { retry: retry({ start_rung: failure.details.retryRung }) }
-          : {}),
-      });
+      const reported = new AppError(
+        failure.code,
+        failure.message,
+        {
+          tried,
+          ...failure.details,
+          ...(failure.details?.retryRung
+            ? { retry: retry({ start_rung: failure.details.retryRung }) }
+            : {}),
+        },
+        failure.logReason,
+      );
       if (settled && href && !settledFailures.has(href))
         rememberFailure(href, reported);
       throw reported;

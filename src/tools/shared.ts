@@ -159,7 +159,7 @@ export async function toolResult(
       }
     }
     const result = await Promise.race([
-      statsContext.run({ tool: name, request }, () =>
+      statsContext.run({ tool: name, request, settings }, () =>
         run(
           (provider) => {
             attempts++;
@@ -184,6 +184,7 @@ export async function toolResult(
   } catch (error) {
     const failure = safeError(error);
     errorCode = failure.code;
+    if (failure.logReason) request.errorReason = failure.logReason;
     if (failure.code === "internal") console.error("Unexpected tool error.");
     const presented = presentedError(
       presentation ?? { operation: name },
@@ -267,7 +268,12 @@ export async function batch<I, O>(
         const providers = new Set<string>();
         try {
           const result = await statsContext.run(
-            { tool: stats?.tool ?? "batch", itemIndex: index, request },
+            {
+              tool: stats?.tool ?? "batch",
+              itemIndex: index,
+              request,
+              settings: stats?.settings,
+            },
             () =>
               run(input, (provider) => {
                 stats?.attempt(provider);
@@ -285,7 +291,8 @@ export async function batch<I, O>(
               }
             : { index, result };
         } catch (error) {
-          const { code, message, details } = safeError(error);
+          const { code, message, details, logReason } = safeError(error);
+          request.errorReason = logReason;
           errorCode = code;
           if (code === "internal")
             console.error("Unexpected batch item error.");
@@ -307,6 +314,7 @@ export async function batch<I, O>(
                 warningCode: request.warningCode,
                 provider: providers.size ? [...providers].join(",") : null,
                 errorCode,
+                errorReason: request.errorReason,
                 host: request.host,
                 outputChars: request.outputChars,
                 cached: request.cached,

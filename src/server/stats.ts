@@ -19,7 +19,7 @@ export type RequestStats = {
   creditsSpent?: number;
   /** The browser command, such as navigate or snapshot. */
   action?: string;
-  /** The internal reason for a browser failure. Browser messages are server-written. */
+  /** A server-written diagnostic for a terminal tool failure. */
   errorReason?: string;
 };
 
@@ -31,6 +31,7 @@ export const statsContext = new AsyncLocalStorage<{
   tool: string;
   itemIndex?: number;
   request?: RequestStats;
+  settings?: Pick<typeof defaults, "statsLogMaxBytes" | "statsLogFiles">;
 }>();
 
 export function recordHttpAttempt() {
@@ -65,6 +66,40 @@ export function writeLimitEvent(
       event: "local_limit",
       tool: statsContext.getStore()?.tool,
       itemIndex: statsContext.getStore()?.itemIndex,
+      ...event,
+    },
+    settings.statsLogMaxBytes,
+    settings.statsLogFiles,
+  );
+}
+
+export type DnsRound = {
+  servers: string[];
+  resolverAgeMs: number;
+  durationMs: number;
+  // Address count on success or the resolver error code.
+  A: number | string;
+  AAAA: number | string;
+};
+
+export function writeDnsEvent(event: {
+  outcome: "failed" | "refreshed" | "recovered";
+  host: string;
+  access: string;
+  durationMs: number;
+  rounds: DnsRound[];
+  previousServers?: string[];
+  servers?: string[];
+  errorCode?: string;
+  setupError?: string;
+}) {
+  const context = statsContext.getStore();
+  const settings = context?.settings ?? defaults;
+  writeStats(
+    {
+      event: "dns",
+      tool: context?.tool,
+      itemIndex: context?.itemIndex,
       ...event,
     },
     settings.statsLogMaxBytes,

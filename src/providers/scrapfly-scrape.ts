@@ -428,7 +428,9 @@ async function requestPage(
     )
       redirect(result.url ?? target.href, location);
     await Promise.all(
-      [...hops].filter((url) => url !== target.href).map(validatePublicUrl),
+      [...hops]
+        .filter((url) => url !== target.href)
+        .map((url) => validatePublicUrl(url, requestSignal)),
     );
     if (
       operation === "head" &&
@@ -440,7 +442,7 @@ async function requestPage(
         const redirected = URL.parse(location, target);
         if (!redirected)
           throw new AppError("unsafe_url", messages.input.redirect);
-        await validatePublicUrl(redirected.href);
+        await validatePublicUrl(redirected.href, requestSignal);
       }
     }
     const failure =
@@ -786,7 +788,7 @@ export function scrapflyScrape(
         scrapeReserveMs;
       const remaining = () => Math.floor(deadline - performance.now());
       const signal = outer ?? AbortSignal.timeout(toolTimeoutMs(settings));
-      const target = await validatePublicUrl(url);
+      const target = await validatePublicUrl(url, signal);
       target.hash = "";
       const host = normalizeFileHost(target.hostname);
       const { hosts: knownFiles, costs } = fileHosts.read();
@@ -1035,10 +1037,15 @@ export function scrapflyScrape(
                   `datacenter could not deliver the file. ${result.error.message}`,
                 )
               : result.error;
-          throw new AppError(error.code, error.message, {
-            tried: options.tried,
-            ...error.details,
-          });
+          throw new AppError(
+            error.code,
+            error.message,
+            {
+              tried: options.tried,
+              ...error.details,
+            },
+            error.logReason,
+          );
         }
         const {
           markdown,
@@ -1203,11 +1210,16 @@ export function scrapflyScrape(
       } catch (error) {
         if (!(error instanceof AppError) || totalCredits === undefined)
           throw error;
-        throw new AppError(error.code, error.message, {
-          tried: options.tried,
-          ...error.details,
-          credits: totalCredits,
-        });
+        throw new AppError(
+          error.code,
+          error.message,
+          {
+            tried: options.tried,
+            ...error.details,
+            credits: totalCredits,
+          },
+          error.logReason,
+        );
       }
     },
   };

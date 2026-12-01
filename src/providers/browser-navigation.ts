@@ -44,7 +44,12 @@ export async function guardNavigations(
       }
       let release: (() => void) | undefined;
       try {
-        const url = await validateBrowserUrl(event.request.url);
+        const url = await validateBrowserUrl(
+          event.request.url,
+          disconnected
+            ? AbortSignal.any([controller.signal, disconnected])
+            : controller.signal,
+        );
         if (pace) {
           disconnected?.throwIfAborted();
           controller.signal.throwIfAborted();
