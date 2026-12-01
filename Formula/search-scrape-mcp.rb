@@ -8,8 +8,8 @@ class SearchScrapeMcp < Formula
   desc "Local MCP server giving AI agents web search, scraping and a remote browser"
   homepage "https://github.com/SokolskyNikita/search-scrape-mcp"
   url "https://github.com/SokolskyNikita/search-scrape-mcp.git",
-      tag:      "v2.0.9",
-      revision: "5932b70e6e4aa3a1ae3b6dc2920da128713ff7bc"
+      tag:      "v2.0.10",
+      revision: "7337c89cdb0f2d971d23d540cc0a8c93d79e45c7"
   license "MIT"
   head "https://github.com/SokolskyNikita/search-scrape-mcp.git", branch: "main"
 
