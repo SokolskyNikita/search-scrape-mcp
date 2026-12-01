@@ -292,7 +292,7 @@ export async function batch<I, O>(
             : { index, result };
         } catch (error) {
           const { code, message, details, logReason } = safeError(error);
-          request.errorReason = logReason;
+          if (logReason) request.errorReason = logReason;
           errorCode = code;
           if (code === "internal")
             console.error("Unexpected batch item error.");

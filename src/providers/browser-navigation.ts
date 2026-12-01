@@ -7,6 +7,7 @@ export async function guardNavigations(
   onDocumentResponse?: (status: number | undefined, mitigated: boolean) => void,
   pace?: (hostname: string, signal: AbortSignal) => Promise<() => void>,
   disconnected?: AbortSignal,
+  validate = validateBrowserUrl,
 ) {
   const { frameTree } = await cdp.send("Page.getFrameTree");
   let blocked: ReturnType<typeof safeError> | undefined;
@@ -44,7 +45,7 @@ export async function guardNavigations(
       }
       let release: (() => void) | undefined;
       try {
-        const url = await validateBrowserUrl(
+        const url = await validate(
           event.request.url,
           disconnected
             ? AbortSignal.any([controller.signal, disconnected])

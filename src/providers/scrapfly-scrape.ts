@@ -427,10 +427,11 @@ async function requestPage(
       result.status_code < 400
     )
       redirect(result.url ?? target.href, location);
+    // The HTTP body is complete. Redirect validation uses the remaining caller deadline.
     await Promise.all(
       [...hops]
         .filter((url) => url !== target.href)
-        .map((url) => validatePublicUrl(url, requestSignal)),
+        .map((url) => validatePublicUrl(url, signal)),
     );
     if (
       operation === "head" &&
@@ -442,7 +443,7 @@ async function requestPage(
         const redirected = URL.parse(location, target);
         if (!redirected)
           throw new AppError("unsafe_url", messages.input.redirect);
-        await validatePublicUrl(redirected.href, requestSignal);
+        await validatePublicUrl(redirected.href, signal);
       }
     }
     const failure =
@@ -676,17 +677,17 @@ async function requestPage(
       caught.code === "provider_request" || caught.code === "provider_response"
         ? (headerFailure ?? caught)
         : caught;
-    const mapped =
-      failure.code === "provider_request"
-        ? localTimeout?.aborted
-          ? new AppError(
-              "provider_timeout",
-              "The local Scrapfly HTTP deadline expired.",
-            )
-          : new AppError(
-              "provider_down",
-              "The HTTP request to Scrapfly failed.",
-            )
+    // A queued content download can surface the attempt timer's abort reason directly.
+    const timedOut =
+      localTimeout?.aborted &&
+      (error === localTimeout.reason || failure.code === "provider_request");
+    const mapped = timedOut
+      ? new AppError(
+          "provider_timeout",
+          "The local Scrapfly HTTP deadline expired.",
+        )
+      : failure.code === "provider_request"
+        ? new AppError("provider_down", "The HTTP request to Scrapfly failed.")
         : failure;
     const warning = costWarning();
     const reported =
@@ -694,6 +695,7 @@ async function requestPage(
       ![
         "unsafe_url",
         "unsupported_in_scrape",
+        "dns",
         "provider_cost_overrun",
         "file_refused",
         "binary_download",
@@ -779,7 +781,7 @@ export function scrapflyScrape(
   const implementation = {
     async scrape(
       url: string,
-      outer: AbortSignal | undefined,
+      signal: AbortSignal,
       options: ScrapeOptions,
       recordCredits: (credits: number | null) => void,
     ): Promise<ScrapeResult> {
@@ -787,7 +789,6 @@ export function scrapflyScrape(
         (options.deadline ?? performance.now() + toolTimeoutMs(settings)) -
         scrapeReserveMs;
       const remaining = () => Math.floor(deadline - performance.now());
-      const signal = outer ?? AbortSignal.timeout(toolTimeoutMs(settings));
       const target = await validatePublicUrl(url, signal);
       target.hash = "";
       const host = normalizeFileHost(target.hostname);
@@ -1202,9 +1203,27 @@ export function scrapflyScrape(
       const recordCredits = (credits: number | null) => {
         if (credits !== null) totalCredits = (totalCredits ?? 0) + credits;
       };
+      const deadline = new AbortController();
+      const timer = outer
+        ? undefined
+        : setTimeout(
+            () =>
+              deadline.abort(
+                new AppError(
+                  "provider_timeout",
+                  "The local Scrapfly deadline expired.",
+                ),
+              ),
+            toolTimeoutMs(settings),
+          ).unref();
       try {
         return {
-          ...(await implementation.scrape(url, outer, options, recordCredits)),
+          ...(await implementation.scrape(
+            url,
+            outer ?? deadline.signal,
+            options,
+            recordCredits,
+          )),
           credits: totalCredits,
         };
       } catch (error) {
@@ -1220,6 +1239,8 @@ export function scrapflyScrape(
           },
           error.logReason,
         );
+      } finally {
+        clearTimeout(timer);
       }
     },
   };

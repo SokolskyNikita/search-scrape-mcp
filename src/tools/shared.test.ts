@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaults } from "../config/tuning.js";
 import { AppError } from "../server/error.js";
-import { writeProviderAttempt } from "../server/stats.js";
+import { statsContext, writeProviderAttempt } from "../server/stats.js";
 import { batch, toolResult } from "./shared.js";
 
 test("batch starts every item at once and keeps original ordering", async () => {
@@ -24,6 +24,23 @@ test("batch starts every item at once and keeps original ordering", async () => 
     await result,
     [0, 1, 2].map((index) => ({ index, result: index })),
   );
+});
+
+test("batch preserves a worker's diagnostic when its error has no log reason", async (t) => {
+  const rows: Record<string, unknown>[] = [];
+  t.mock.method(console, "log", (line: string) => rows.push(JSON.parse(line)));
+  await batch(
+    [0],
+    async () => {
+      const request = statsContext.getStore()?.request;
+      assert(request);
+      request.errorReason = "worker diagnostic";
+      throw new AppError("dns", "DNS failed");
+    },
+    undefined,
+    { tool: "fixture", attempt: () => {}, settings: defaults },
+  );
+  assert.equal(rows[0]?.errorReason, "worker diagnostic");
 });
 
 test("deadline aborts provider work and returns a tool error before 60 seconds", async (t) => {

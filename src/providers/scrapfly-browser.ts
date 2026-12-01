@@ -106,6 +106,9 @@ export function scrapflyBrowser(
         lease?.release();
       };
       let navigationContext = AsyncLocalStorage.snapshot();
+      // Redirect and WebSocket listeners outlive the call that opens the session.
+      const validateNavigationUrl = (url: string, signal?: AbortSignal) =>
+        navigationContext(() => validateBrowserUrl(url, signal));
       let navigationSignal = opening;
       let navigationDeadline = performance.now() + actionTimeout;
       let browser: Browser | undefined;
@@ -166,10 +169,11 @@ export function scrapflyBrowser(
                     ),
                   )),
               disconnected.signal,
+              validateNavigationUrl,
             );
             await page.routeWebSocket("**/*", async (socket) => {
               try {
-                await validateBrowserUrl(
+                await validateNavigationUrl(
                   socket.url().replace(/^ws/, "http"),
                   disconnected.signal,
                 );

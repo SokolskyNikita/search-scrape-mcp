@@ -1,5 +1,9 @@
 import { hostRule } from "../config/host-rules.js";
 import { messages } from "../config/messages.js";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { Resolver } from "node:dns/promises";
+import { statsContext } from "../server/stats.js";
+import { validateBrowserUrl } from "../server/target.js";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { test } from "node:test";
@@ -120,6 +124,50 @@ test("browser guard checks top-level redirects and leaves iframe requests to clo
     [403, true],
     [undefined, false],
   ]);
+});
+
+test("redirect DNS events use the active action context when CDP dispatches from an older context", async (t) => {
+  const context = (requestId: string) => ({
+    tool: "browser",
+    request: { requestId, httpAttempts: 0 },
+  });
+  const opening = context("open");
+  let snapshot = statsContext.run(opening, () => AsyncLocalStorage.snapshot());
+  let paused!: (event: unknown) => void;
+  const cdp = {
+    on(event: string, listener: typeof paused) {
+      if (event === "Fetch.requestPaused") paused = listener;
+    },
+    async send(method: string) {
+      if (method === "Page.getFrameTree")
+        return { frameTree: { frame: { id: "main" } } };
+    },
+  } as unknown as CDPSession;
+  const rows: Record<string, unknown>[] = [];
+  t.mock.method(console, "log", (line: string) => rows.push(JSON.parse(line)));
+  const missing = async () => {
+    throw Object.assign(new Error(), { code: "ENOTFOUND" });
+  };
+  t.mock.method(Resolver.prototype, "resolve4", missing);
+  t.mock.method(Resolver.prototype, "resolve6", missing);
+  await guardNavigations(cdp, undefined, undefined, undefined, (url, signal) =>
+    snapshot(() => validateBrowserUrl(url, signal)),
+  );
+  snapshot = statsContext.run(context("click"), () =>
+    AsyncLocalStorage.snapshot(),
+  );
+  statsContext.run(opening, () =>
+    paused({
+      requestId: "hop",
+      frameId: "main",
+      request: { url: "https://redirect.domain.org/" },
+    }),
+  );
+  await setImmediate();
+  assert.deepEqual(
+    rows.filter((r) => r.event === "dns").map((r) => r.requestId),
+    ["click"],
+  );
 });
 
 test("browser scraper releases the session when navigation fails", async () => {

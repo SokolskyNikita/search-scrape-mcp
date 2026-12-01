@@ -1,4 +1,5 @@
 import { messages } from "../config/messages.js";
+import { Resolver } from "node:dns/promises";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
@@ -198,6 +199,85 @@ test("Scrapfly validates object and string redirects and separates target from p
     );
   await assert.rejects(provider.scrape(target), { code: "provider_credit" });
   assert.equal(request.mock.callCount(), 7);
+});
+
+test("redirect DNS uses the caller's deadline after the Scrapfly response is received", async (t) => {
+  const http = new AbortController();
+  const caller = new AbortController();
+  t.mock.method(AbortSignal, "timeout", () => http.signal);
+  const check = t.mock.method(Resolver.prototype, "resolve4", async () => {
+    http.abort(new DOMException("HTTP timeout", "TimeoutError"));
+    return ["1.1.1.1"];
+  });
+  t.mock.method(Resolver.prototype, "resolve6", async () => []);
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json(success(body, "https://redirect.domain.org/page")),
+  );
+  const provider = staticFirstScrape(
+    "fixture",
+    defaults,
+    undefined,
+    undefined,
+    new FileHosts([], fileState(t)),
+  );
+  assert.equal((await provider.scrape(target, caller.signal)).check.code, "ok");
+  assert.equal(check.mock.callCount(), 1);
+});
+
+test("a direct scrape whose deadline expires during initial DNS reports provider_timeout", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(Resolver.prototype, "resolve4", async () => {
+    t.mock.timers.tick(defaults.toolDeadlineSeconds * 1000);
+    return ["1.1.1.1"];
+  });
+  t.mock.method(Resolver.prototype, "resolve6", async () => []);
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    assert.fail("unexpected provider request"),
+  );
+  const provider = staticFirstScrape(
+    "fixture",
+    defaults,
+    undefined,
+    undefined,
+    new FileHosts([], fileState(t)),
+  );
+  await assert.rejects(provider.scrape("https://target.domain.org"), {
+    code: "provider_timeout",
+  });
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("a costly response with an unresolved redirect retains the DNS reason and charge", async (t) => {
+  const missing = async () => {
+    throw Object.assign(new Error(), { code: "ENOTFOUND" });
+  };
+  t.mock.method(Resolver.prototype, "resolve4", missing);
+  t.mock.method(Resolver.prototype, "resolve6", missing);
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      ...success(body, "https://missing.domain.org/"),
+      context: { cost: 402 },
+    }),
+  );
+  const files = new FileHosts([], fileState(t));
+  const provider = staticFirstScrape(
+    "fixture",
+    defaults,
+    undefined,
+    undefined,
+    files,
+  );
+  await assert.rejects(provider.scrape(target), (error) => {
+    assert(error instanceof AppError);
+    assert.equal(error.code, "dns");
+    assert.equal(error.details?.credits, 402);
+    assert.equal(error.logReason, "A=ENOTFOUND AAAA=ENOTFOUND");
+    return true;
+  });
+  await assert.rejects(provider.scrape(target), {
+    code: "provider_cost_opt_in_required",
+  });
+  assert.equal(fetch.mock.callCount(), 1);
 });
 
 test("Scrapfly retries a temporary failure once and respects retry headers", async (t) => {
